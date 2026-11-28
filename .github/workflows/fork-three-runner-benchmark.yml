@@ -1,0 +1,118 @@
+name: Fork benchmark - separate lint runner
+
+on:
+  push:
+    branches: [ci-fork-three-runner-benchmark]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: talos
+
+jobs:
+  two_quality:
+    name: two / source build
+    if: github.repository == 'iamDuckduck/Atlos'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-source-ci
+      # Private map/font/icon assets are absent from the public checkout.
+      - name: Validate data, check TypeScript, lint and build both sites
+        run: node scripts/tasks.mjs ci-build --source-only
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: source-builds-two-${{ github.run_attempt }}
+          path: |
+            talos/dist/oss/
+            talos/dist/r2/
+          include-hidden-files: true
+          retention-days: 7
+
+  two_tests:
+    name: two / tests
+    if: github.repository == 'iamDuckduck/Atlos'
+    runs-on: ubuntu-latest
+    steps: &test_steps
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-source-ci
+      - name: Prepare test data
+        id: prepare
+        run: pnpm data prepare --source-only
+      - name: Script tests
+        run: pnpm test --app scripts
+      - name: Main and Relink tests
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        run: pnpm exec vitest run
+      - name: World tests
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        run: pnpm test --app world
+      - name: Intel tests
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        run: pnpm test --app intel
+      - name: User Hub tests
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        run: pnpm test --app user-hub
+
+  two_gate:
+    name: two / build
+    needs: [two_quality, two_tests]
+    if: ${{ always() && github.repository == 'iamDuckduck/Atlos' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require all jobs to pass
+        working-directory: .
+        run: test "${{ needs.two_quality.result }}" = success && test "${{ needs.two_tests.result }}" = success
+
+  three_quality:
+    name: three / source build
+    if: github.repository == 'iamDuckduck/Atlos'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-source-ci
+      # Private map/font/icon assets are absent from the public checkout.
+      - name: Validate data, check TypeScript and build both sites
+        run: node scripts/tasks.mjs fork-benchmark-build --source-only
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: source-builds-three-${{ github.run_attempt }}
+          path: |
+            talos/dist/oss/
+            talos/dist/r2/
+          include-hidden-files: true
+          retention-days: 7
+
+  three_tests:
+    name: three / tests
+    if: github.repository == 'iamDuckduck/Atlos'
+    runs-on: ubuntu-latest
+    steps: *test_steps
+
+  three_lint:
+    name: three / lint
+    if: github.repository == 'iamDuckduck/Atlos'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-source-ci
+      - name: Prepare data for typed lint
+        run: pnpm data prepare --source-only
+      - name: Lint
+        run: pnpm lint
+
+  three_gate:
+    name: three / build
+    needs: [three_quality, three_tests, three_lint]
+    if: ${{ always() && github.repository == 'iamDuckduck/Atlos' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require all jobs to pass
+        working-directory: .
+        run: test "${{ needs.three_quality.result }}" = success && test "${{ needs.three_tests.result }}" = success && test "${{ needs.three_lint.result }}" = success

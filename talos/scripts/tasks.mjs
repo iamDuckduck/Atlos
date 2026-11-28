@@ -95,6 +95,7 @@ const schemas = {
     worker: [],
     check: ['source-only', 'build', 'skip-subset', 'skip-subset-fonts'],
     'ci-build': ['source-only'],
+    'fork-benchmark-build': ['source-only'],
     lint: [],
     'lint:fix': [],
     'type-check': ['app'],
@@ -712,6 +713,13 @@ const executeTask = async (argv, dependencies = {}) => {
             if (options.positionals[0] === 'fonts')
                 await generateFonts(runner);
             else await dataTask(runner, options.positionals[0]);
+            break;
+        case 'fork-benchmark-build':
+            // The fork benchmark runs the same lint command on its own runner.
+            await dataTask(runner, 'prepare');
+            await dataTask(runner, 'check');
+            await typeCheck(runner, 'all', false);
+            await buildCheckedSites(runner, options);
             break;
         case 'ci-build':
             await dataTask(runner, 'prepare');
